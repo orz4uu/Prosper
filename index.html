@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>複利與提領策略計算機 - 專業進階版</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --primary: #0284c7; --secondary: #64748b; --early: #10b981; --std: #3b82f6; --late: #f59e0b; }
+        body { font-family: -apple-system, "Microsoft JhengHei", sans-serif; background: #f1f5f9; padding: 20px; color: #1e293b; }
+        .container { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: 360px 1fr; gap: 20px; }
+        @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
+        
+        /* 卡片與輸入樣式 */
+        .card { background: white; padding: 24px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-bottom: 20px; border: 1px solid #e2e8f0; }
+        h2 { font-size: 1.1rem; margin-top: 0; display: flex; align-items: center; gap: 10px; color: #334155; }
+        .input-group { margin-bottom: 16px; }
+        label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; color: #475569; }
+        input[type="number"], input[type="range"] { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
+        .val-display { float: right; color: var(--primary); font-weight: bold; font-size: 1rem; }
+        
+        /* 頂部五個框格樣式 */
+        .top-grids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+        .pension-card { padding: 15px; border-radius: 12px; text-align: center; border: 2px solid transparent; transition: 0.3s; }
+        .pension-card.early { background: #ecfdf5; border-color: var(--early); }
+        .pension-card.std { background: #eff6ff; border-color: var(--std); }
+        .pension-card.late { background: #fffbeb; border-color: var(--late); }
+        .pension-title { font-size: 0.85rem; font-weight: bold; margin-bottom: 5px; color: #475569; }
+        .pension-val { font-size: 1.3rem; font-weight: 800; display: block; }
+
+        .asset-grids { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+        .asset-item { background: #f8fafc; padding: 15px; border-radius: 12px; text-align: center; border: 1px solid #e2e8f0; }
+        .asset-label { font-size: 0.8rem; color: #64748b; margin-bottom: 5px; display: block; }
+        .asset-val { font-size: 1.4rem; font-weight: 800; color: var(--primary); }
+
+        .chart-box { height: 350px; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="sidebar">
+        <div class="card" style="border-top: 6px solid var(--primary);">
+            <h2>💰 複利與提領策略設定</h2>
+            <div class="input-group"><label>初始存款 (元)</label><input type="number" id="initCapital" value="1000000" oninput="update()"></div>
+            <div class="input-group"><label>每月存入金額 (元)</label><input type="number" id="monthlyInvest" value="10000" oninput="update()"></div>
+            <div class="input-group"><label>預期年化報酬率 (%) <span id="rateLabel" class="val-display">5.0%</span></label>
+                <input type="range" id="returnRate" min="0" max="15" step="0.1" value="5.0" oninput="update()"></div>
+            <div class="input-group"><label>距離退休還有幾年 <span id="prepLabel" class="val-display">15年</span></label>
+                <input type="range" id="prepYears" min="1" max="40" value="15" oninput="update()"></div>
+            <div class="input-group"><label>退休後年提領率 <span id="withdrawLabel" class="val-display">4%</span></label>
+                <input type="range" id="withdrawRate" min="1" max="10" step="0.5" value="4" oninput="update()"></div>
+        </div>
+
+        <div class="card" style="border-top: 6px solid var(--secondary);">
+            <h2>👤 個人勞保參數</h2>
+            <div class="input-group"><label>目前年齡</label><input type="number" id="currAge" value="45" oninput="update()"></div>
+            <div class="input-group"><label>目前已投保年資 (年)</label><input type="number" id="currYears" value="20" oninput="update()"></div>
+            <div class="input-group"><label>最高60個月均薪</label><input type="number" id="avgSalary" value="33000" oninput="update()"></div>
+            <div class="input-group"><label>每月自付勞保費成本</label><input type="number" id="monthlyCost" value="1600" oninput="update()"></div>
+            <div class="input-group"><label>預期壽命 <span id="lifeLabel" class="val-display">84歲</span></label>
+                <input type="range" id="lifeExp" min="60" max="100" value="84" oninput="update()"></div>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="top-grids">
+            <div class="pension-card early"><span class="pension-title">「樂活先行」<br>(60歲領)</span><span class="pension-val" id="v60" style="color:var(--early);">$0</span></div>
+            <div class="pension-card std"><span class="pension-title">「穩健標準」<br>(65歲領)</span><span class="pension-val" id="v65" style="color:var(--std);">$0</span></div>
+            <div class="pension-card late"><span class="pension-title">「長壽優勢」<br>(70歲領)</span><span class="pension-val" id="v70" style="color:var(--late);">$0</span></div>
+        </div>
+
+        <div class="asset-grids">
+            <div class="asset-item"><span class="asset-label">退休時累積資產總額</span><span class="asset-val" id="totalAsset">$0</span></div>
+            <div class="asset-item"><span class="asset-label">退休首月預估提領額</span><span class="asset-val" id="monthlyAsset">$0</span></div>
+        </div>
+
+        <div class="card">
+            <h2>📈 勞保淨收益分析 (已扣除續繳成本)</h2>
+            <div class="chart-box"><canvas id="pensionChart"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<script>
+let chart;
+function format(n) { return '$' + Math.round(n).toLocaleString(); }
+
+function calculatePension(sal, cAge, cYears, targetAge, mod) {
+    let totalYears = cYears + (targetAge - cAge);
+    return (totalYears * sal * 0.0155) * (1 + mod);
+}
+
+function update() {
+    // 取得輸入值
+    const init = parseFloat(document.getElementById('initCapital').value) || 0;
+    const monthly = parseFloat(document.getElementById('monthlyInvest').value) || 0;
+    const rate = parseFloat(document.getElementById('returnRate').value) / 100 / 12;
+    const prepY = parseInt(document.getElementById('prepYears').value);
+    const wRate = parseFloat(document.getElementById('withdrawRate').value) / 100;
+    
+    const cAge = parseInt(document.getElementById('currAge').value);
+    const cYears = parseInt(document.getElementById('currYears').value);
+    const sal = parseFloat(document.getElementById('avgSalary').value);
+    const mCost = parseFloat(document.getElementById('monthlyCost').value) || 0;
+    const life = parseInt(document.getElementById('lifeExp').value);
+
+    // 更新顯示文字
+    document.getElementById('rateLabel').innerText = (rate*12*100).toFixed(1) + '%';
+    document.getElementById('prepLabel').innerText = prepY + '年';
+    document.getElementById('withdrawLabel').innerText = (wRate*100).toFixed(1) + '%';
+    document.getElementById('lifeLabel').innerText = life + '歲';
+
+    // 1. 資產模擬計算
+    let asset = init;
+    for(let i=0; i<prepY*12; i++) { asset = (asset + monthly) * (1 + rate); }
+    document.getElementById('totalAsset').innerText = format(asset);
+    
+    // 計算退休月提領
+    const monthlyFromAsset = (asset * wRate) / 12;
+    document.getElementById('monthlyAsset').innerText = format(monthlyFromAsset);
+
+    // 2. 勞保三大策略計算 (月領額)
+    const p60 = calculatePension(sal, cAge, cYears, 60, -0.2);
+    const p65 = calculatePension(sal, cAge, cYears, 65, 0);
+    const p70 = calculatePension(sal, cAge, cYears, 70, 0.2);
+    document.getElementById('v60').innerText = format(p60);
+    document.getElementById('v65').innerText = format(p65);
+    document.getElementById('v70').innerText = format(p70);
+
+    // 3. 圖表數據模擬 (累積淨收益)
+    const cost65 = (65 - 60 > 0) ? (65 - 60) * 12 * mCost : 0;
+    const cost70 = (70 - 60 > 0) ? (70 - 60) * 12 * mCost : 0;
+
+    const labels = [], d60 = [], d65 = [], d70 = [];
+    for (let age = 60; age <= 95; age++) {
+        labels.push(age + '歲');
+        d60.push(age >= 60 ? (age - 60) * 12 * p60 : null);
+        d65.push(age >= 65 ? ((age - 65) * 12 * p65) - (65 > cAge ? (65-Math.max(60,cAge))*12*mCost : 0) : null);
+        d70.push(age >= 70 ? ((age - 70) * 12 * p70) - (70 > cAge ? (70-Math.max(60,cAge))*12*mCost : 0) : null);
+    }
+
+    if (chart) chart.destroy();
+    chart = new Chart(document.getElementById('pensionChart'), {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                { label: '樂活先行 (60歲)', data: d60, borderColor: '#10b981', backgroundColor: '#10b981', tension: 0.3, pointRadius: 0 },
+                { label: '穩健標準 (65歲)', data: d65, borderColor: '#3b82f6', backgroundColor: '#3b82f6', tension: 0.3, pointRadius: 0 },
+                { label: '長壽優勢 (70歲)', data: d70, borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: 0.3, pointRadius: 0 }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { ticks: { callback: v => (v/10000) + '萬' } } }
+        }
+    });
+}
+window.onload = update;
+</script>
+
+</body>
+</html>
